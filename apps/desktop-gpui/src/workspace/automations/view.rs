@@ -41,6 +41,22 @@ use crate::{
 
 const STARTER_MENU: &str = "starter";
 
+fn step_runs_locally(step: &Step) -> bool {
+    match step {
+        Step::Brief { crm_provider, .. } => crm_provider.as_deref() == Some("none"),
+        Step::Markdown { .. } => true,
+        Step::Target { .. } | Step::Drive { .. } => false,
+    }
+}
+
+fn workflow_runs_locally(workflow: &Workflow) -> bool {
+    workflow.steps.iter().all(step_runs_locally)
+}
+
+fn step_type_runs_locally(kind: StepType) -> bool {
+    matches!(kind, StepType::PreMeetingBrief | StepType::Markdown)
+}
+
 pub enum AutomationsEvent {
     Back,
     /// Sign in, upgrade, or manage integrations.
@@ -271,9 +287,18 @@ impl AutomationsView {
         }
     }
 
-    fn billing_ready(cx: &gpui::App) -> bool {
-        let account = account::current(cx);
-        account.signed_in() && account.claims.is_some()
+    fn starter_runs_locally(&self, id: StarterId) -> bool {
+        match id {
+            StarterId::MarkdownExport => true,
+            StarterId::PreMeetingBrief => {
+                self.settings.brief_starter_config().1.as_deref() == Some("none")
+            }
+            StarterId::GoogleDrive
+            | StarterId::CrmUpdate
+            | StarterId::SlackRecap
+            | StarterId::NotionProjectNotes
+            | StarterId::LinearActionItems => false,
+        }
     }
 
     /// Runs a write; errors become an error toast.
@@ -414,8 +439,7 @@ impl AutomationsView {
     }
 
     fn set_enabled(&mut self, workflow: Workflow, enabled: bool, cx: &mut Context<Self>) {
-        if enabled && !account::is_pro(cx) {
-            self.notify_pro(cx);
+        if enabled && !account::is_pro(cx) && !workflow_runs_locally(&workflow) {
             return;
         }
         let mut workflow = workflow;
@@ -773,10 +797,15 @@ impl AutomationsView {
         STARTERS
             .iter()
             .filter(|starter| {
-                matches(starter.title)
-                    || matches(crate::i18n::t(starter.title, cx))
-                    || matches(starter.description)
-                    || matches(crate::i18n::t(starter.description, cx))
+                (account::is_pro(cx)
+                    || matches!(
+                        starter.id,
+                        StarterId::PreMeetingBrief | StarterId::MarkdownExport
+                    ))
+                    && (matches(starter.title)
+                        || matches(crate::i18n::t(starter.title, cx))
+                        || matches(starter.description)
+                        || matches(crate::i18n::t(starter.description, cx)))
             })
             .map(|starter| Selection::Starter(starter.id))
             .chain(
@@ -912,7 +941,9 @@ impl AutomationsView {
                                         })),
                                 )
                             })
-                            .child(self.shared_library.clone())
+                            .when(account::is_paid(cx), |view| {
+                                view.child(self.shared_library.clone())
+                            })
                         }
                     }),
             )
@@ -1294,35 +1325,37 @@ impl AutomationsView {
                 )),
             ),
         };
-        let ready_billing = Self::billing_ready(cx);
-        let pro = account::is_pro(cx);
         let enabled = workflow.enabled;
         let toggle = workflow.clone();
-        let enable_disabled = !ready_billing || self.pending || (pro && !workflow.ready());
+        let enable_disabled = self.pending
+            || !workflow.ready()
+            || (!account::is_pro(cx) && !workflow_runs_locally(&workflow));
         let actions = div()
             .flex()
             .items_center()
             .gap_2()
-            .child(
-                list::share_button("automation-share", colors, cx).on_click({
-                    let (id, title): (Arc<str>, Arc<str>) = (
-                        workflow.id.clone(),
-                        workflow.localized_display_title(cx).into(),
-                    );
-                    cx.listener(move |this, _, _, cx| this.share(id.clone(), title.clone(), cx))
-                }),
-            )
+            .when(account::is_paid(cx), |actions| {
+                actions.child(
+                    list::share_button("automation-share", colors, cx).on_click({
+                        let (id, title): (Arc<str>, Arc<str>) = (
+                            workflow.id.clone(),
+                            workflow.localized_display_title(cx).into(),
+                        );
+                        cx.listener(move |this, _, _, cx| this.share(id.clone(), title.clone(), cx))
+                    }),
+                )
+            })
             .child(if enabled {
                 button(
                     "automation-disable",
                     None,
                     crate::i18n::t("Disable", cx),
                     Variant::Outline,
-                    ready_billing && !self.pending,
+                    !self.pending,
                     colors,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if Self::billing_ready(cx) && !this.pending {
+                    if !this.pending {
                         this.set_enabled(toggle.clone(), false, cx)
                     }
                 }))
@@ -1618,8 +1651,10 @@ impl AutomationsView {
                             ),
                     )
                     .when(open, |view| {
+                        let pro = account::is_pro(cx);
                         let options = StepType::ALL
                             .into_iter()
+                            .filter(|kind| pro || step_type_runs_locally(*kind))
                             .map(|kind| {
                                 let id = id.clone();
                                 SelectOption {
@@ -1681,8 +1716,10 @@ impl AutomationsView {
                 ),
             )
             .when(open, |view| {
+                let pro = account::is_pro(cx);
                 let options = StepType::ALL
                     .into_iter()
+                    .filter(|kind| pro || step_type_runs_locally(*kind))
                     .map(|kind| {
                         let (workflow_id, step_id) = (workflow_id.clone(), step_id.clone());
                         SelectOption {
@@ -1997,6 +2034,14 @@ impl AutomationsView {
         cx: &mut Context<Self>,
         colors: Theme,
     ) -> Result<Connection, AnyElement> {
+        if !account::is_pro(cx) {
+            return Err(div()
+                .text_xs()
+                .line_height(px(16.))
+                .text_color(colors.muted_foreground)
+                .child(crate::i18n::t("Not available", cx))
+                .into_any_element());
+        }
         self.request_connections(cx);
         let connection = match &self.connections {
             Some(Load::Loading) => {
@@ -2181,8 +2226,9 @@ impl AutomationsView {
                 ),
             )
             .when(crm_open, |view| {
-                let mut options = vec![
-                    SelectOption {
+                let mut options = Vec::new();
+                if account::is_pro(cx) {
+                    options.push(SelectOption {
                         key: "auto".into(),
                         label: auto_crm_label.clone(),
                         selected: current_crm.is_none(),
@@ -2191,29 +2237,31 @@ impl AutomationsView {
                             let apply_crm = apply_crm.clone();
                             move |this, _, _, cx| apply_crm(this, None, cx)
                         })),
-                    },
-                    SelectOption {
-                        key: "none".into(),
-                        label: past_notes_label.clone(),
-                        selected: current_crm.as_deref() == Some("none"),
-                        enabled: true,
-                        on_select: Box::new(cx.listener({
-                            let apply_crm = apply_crm.clone();
-                            move |this, _, _, cx| apply_crm(this, Some("none".to_owned()), cx)
-                        })),
-                    },
-                ];
-                for (id, name) in SELECTABLE_CRM_PROVIDERS {
-                    let apply_crm = apply_crm.clone();
-                    options.push(SelectOption {
-                        key: id.into(),
-                        label: name.into(),
-                        selected: current_crm.as_deref() == Some(id),
-                        enabled: true,
-                        on_select: Box::new(cx.listener(move |this, _, _, cx| {
-                            apply_crm(this, Some(id.to_owned()), cx)
-                        })),
                     });
+                }
+                options.push(SelectOption {
+                    key: "none".into(),
+                    label: past_notes_label.clone(),
+                    selected: current_crm.as_deref() == Some("none"),
+                    enabled: true,
+                    on_select: Box::new(cx.listener({
+                        let apply_crm = apply_crm.clone();
+                        move |this, _, _, cx| apply_crm(this, Some("none".to_owned()), cx)
+                    })),
+                });
+                if account::is_pro(cx) {
+                    for (id, name) in SELECTABLE_CRM_PROVIDERS {
+                        let apply_crm = apply_crm.clone();
+                        options.push(SelectOption {
+                            key: id.into(),
+                            label: name.into(),
+                            selected: current_crm.as_deref() == Some(id),
+                            enabled: true,
+                            on_select: Box::new(cx.listener(move |this, _, _, cx| {
+                                apply_crm(this, Some(id.to_owned()), cx)
+                            })),
+                        });
+                    }
                 }
                 view.child(select_menu(options, Some(208.), colors))
             })
@@ -2936,10 +2984,9 @@ impl AutomationsView {
         let starter = super::starter(id);
         let enabled = self.settings.starter_enabled(id);
         let ready = self.settings.starter_ready(id);
-        let billing = Self::billing_ready(cx);
-        let pro = account::is_pro(cx);
         let pending = self.pending;
-        let enable_blocked = !billing || pending || (pro && !ready);
+        let enable_blocked =
+            pending || !ready || (!account::is_pro(cx) && !self.starter_runs_locally(id));
         let header = div()
             .px_5()
             .py_4()
@@ -3023,14 +3070,11 @@ impl AutomationsView {
                             Some(assets::path("FloppyDiskIcon").into()),
                             crate::i18n::t("Save draft", cx),
                             Variant::Primary,
-                            billing && !pending,
+                            !pending,
                             colors,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if !Self::billing_ready(cx) || this.pending {
-                            } else if !account::is_pro(cx) {
-                                this.notify_pro(cx);
-                            } else {
+                            if !this.pending {
                                 this.starter(id, StarterCommand::SaveDraft, cx);
                             }
                         })),
@@ -3041,11 +3085,11 @@ impl AutomationsView {
                             None,
                             crate::i18n::t("Disable", cx),
                             Variant::Outline,
-                            billing && !pending,
+                            !pending,
                             colors,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if Self::billing_ready(cx) && !this.pending {
+                            if !this.pending {
                                 this.starter(id, StarterCommand::SetEnabled(false), cx);
                             }
                         }))
@@ -3059,10 +3103,7 @@ impl AutomationsView {
                             colors,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if enable_blocked {
-                            } else if !account::is_pro(cx) {
-                                this.notify_pro(cx);
-                            } else {
+                            if !enable_blocked {
                                 this.starter(id, StarterCommand::SetEnabled(true), cx);
                             }
                         }))

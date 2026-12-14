@@ -296,7 +296,11 @@ impl OnboardingView {
             return;
         }
         if self.current == Step::Login && self.state.signed_in && self.state.trial.is_none() {
-            self.start_trial(cx);
+            if crate::product::account::HOSTED_PLAN_PROMOTIONS {
+                self.start_trial(cx);
+            } else {
+                self.advance(cx);
+            }
         }
     }
 

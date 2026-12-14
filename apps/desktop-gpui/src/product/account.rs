@@ -257,6 +257,8 @@ pub fn is_paid(cx: &App) -> bool {
         .is_some_and(|account| account.is_paid(now()))
 }
 
+pub const HOSTED_PLAN_PROMOTIONS: bool = cfg!(feature = "hosted-plan-promotions");
+
 /// Whether a Pro page shows a lock in the settings sidebar and search; Teams unlocks once
 /// the account belongs to a workspace.
 pub fn locked(page: &str, requires_pro: bool, account: &Account) -> bool {
@@ -269,7 +271,7 @@ pub fn locked(page: &str, requires_pro: bool, account: &Account) -> bool {
                 .is_some_and(|workspaces| !workspaces.is_empty()))
 }
 
-/// `useNotifyPlanRequired("pro")`: a warning toast whose Upgrade opens checkout.
+/// Shows a plan requirement for a hosted feature.
 pub fn notify_plan_required(cx: &mut App) {
     plan_required_toast(|_, cx| open_checkout(cx), cx);
 }
@@ -292,18 +294,19 @@ pub fn open_checkout(cx: &mut App) {
     .detach();
 }
 
-/// The plan-required warning toast, with the caller's Upgrade.
+/// Shows why a hosted feature is unavailable.
 pub fn plan_required_toast(upgrade: impl Fn(&mut gpui::Window, &mut App) + 'static, cx: &mut App) {
     use crate::application::toasts;
     let message = crate::i18n::t_resolved("This requires Anarlog Pro", cx);
-    let label = crate::i18n::t_resolved("Upgrade", cx);
-    toasts::show(
-        toasts::Toast::warning(message.text)
-            .id("plan-required")
-            .locale(message.locale)
-            .localized_action(label, upgrade),
-        cx,
-    );
+    let toast = toasts::Toast::warning(message.text)
+        .id("plan-required")
+        .locale(message.locale);
+    let toast = if HOSTED_PLAN_PROMOTIONS {
+        toast.localized_action(crate::i18n::t_resolved("Upgrade", cx), upgrade)
+    } else {
+        toast
+    };
+    toasts::show(toast, cx);
 }
 
 /// Replaces the app-wide account; views observing `Account` re-render.

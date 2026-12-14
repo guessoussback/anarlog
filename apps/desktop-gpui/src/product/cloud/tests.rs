@@ -2842,8 +2842,8 @@ async fn onboarding_trial_check_start_and_work_email_switch_round_trip() {
         .mount(&server)
         .await;
 
-    // While an onboarding auto-trial hold is active, publish_account's background path publishes
-    // the eligible account without calling /subscription/start-trial.
+    // Account refresh publishes eligibility without starting a trial in the community build
+    // or during the onboarding hold in a build that promotes trials.
     {
         let _no_start = Mock::given(method("POST"))
             .and(path("/subscription/start-trial"))
@@ -2851,7 +2851,8 @@ async fn onboarding_trial_check_start_and_work_email_switch_round_trip() {
             .expect(0)
             .mount_as_scoped(&server)
             .await;
-        let hold = super::account::hold_auto_trial();
+        let hold =
+            crate::product::account::HOSTED_PLAN_PROMOTIONS.then(super::account::hold_auto_trial);
         let mut published = Vec::new();
         cloud
             .sync_account_and_maybe_start_trial(|account| published.push(account))

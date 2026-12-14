@@ -1057,6 +1057,9 @@ impl ProductPane {
     /// above it.
     fn billing(&mut self, account: &Account, colors: &Theme, cx: &mut Context<Self>) -> Div {
         if !account.signed_in() {
+            if !account::HOSTED_PLAN_PROMOTIONS {
+                return body();
+            }
             let plans_title = crate::i18n::t_resolved("Plans", cx);
             return body().child(
                 div()
@@ -1089,18 +1092,20 @@ impl ProductPane {
             .when_some(self.plan_limits(account, colors, cx), |view, limits| {
                 view.child(limits)
             })
-            .child(
-                div()
-                    .child(section(
-                        crate::i18n::t_resolved("Compare plans", cx),
-                        None,
-                        colors,
-                    ))
-                    .when(tier == Some(Tier::Free) && !paused, |view| {
-                        view.child(self.period_toggle(colors, cx))
-                    })
-                    .child(self.plan_tiers(account, tier, trialing, colors, cx)),
-            )
+            .when(account::HOSTED_PLAN_PROMOTIONS, |view| {
+                view.child(
+                    div()
+                        .child(section(
+                            crate::i18n::t_resolved("Compare plans", cx),
+                            None,
+                            colors,
+                        ))
+                        .when(tier == Some(Tier::Free) && !paused, |view| {
+                            view.child(self.period_toggle(colors, cx))
+                        })
+                        .child(self.plan_tiers(account, tier, trialing, colors, cx)),
+                )
+            })
     }
 
     fn plan_card(&mut self, account: &Account, colors: &Theme, cx: &mut Context<Self>) -> Div {
@@ -1202,7 +1207,7 @@ impl ProductPane {
                 .rounded(radius::FULL)
                 .bg(colors.muted)
                 .into_any_element(),
-            Some(_) if needs_payment => pill(
+            Some(_) if needs_payment && account::HOSTED_PLAN_PROMOTIONS => pill(
                 "billing-add-payment",
                 crate::i18n::t_resolved("Add payment method", cx),
                 true,
@@ -1228,7 +1233,7 @@ impl ProductPane {
             })
             .when(busy, |view| view.opacity(0.5))
             .into_any_element(),
-            Some(_) if paused => pill(
+            Some(_) if paused && account::HOSTED_PLAN_PROMOTIONS => pill(
                 "billing-resume",
                 crate::i18n::t_resolved("Resume", cx),
                 true,
@@ -1259,7 +1264,7 @@ impl ProductPane {
             .on_click(cx.listener(|this, _, _, cx| this.open_web("/app/portal", vec![], None, cx)))
             .when(busy, |view| view.opacity(0.5))
             .into_any_element(),
-            Some(Tier::Free) => {
+            Some(Tier::Free) if account::HOSTED_PLAN_PROMOTIONS => {
                 match account::tier_action(Tier::Pro, Tier::Free, account.can_start_trial(now)) {
                     Some(action) => pill(
                         "billing-upgrade",

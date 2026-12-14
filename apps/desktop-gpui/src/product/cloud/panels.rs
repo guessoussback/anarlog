@@ -75,22 +75,24 @@ impl Core {
                 if let Some(end) = claims.trial_end {
                     rows.push(row("trial-end", "Trial ends", &end.to_rfc3339()));
                 }
-                if claims.has_payment_method == Some(false) && claims.has_active_trial() {
-                    rows.push(row(
-                        "payment",
-                        "Add a payment method",
-                        "Your subscription pauses when the trial ends without a payment method",
-                    ));
+                if crate::product::account::HOSTED_PLAN_PROMOTIONS {
+                    if claims.has_payment_method == Some(false) && claims.has_active_trial() {
+                        rows.push(row(
+                            "payment",
+                            "Add a payment method",
+                            "Your subscription pauses when the trial ends without a payment method",
+                        ));
+                    }
+                    let eligibility = self
+                        .api(&lease, Method::GET, "/subscription/can-start-trial", None)
+                        .await?;
+                    if eligibility["canStartTrial"] == true {
+                        actions.push(operation(Action::StartTrial, tr("Start free trial")));
+                    }
+                    fields.push(input("interval", tr("Billing period"), "monthly"));
+                    actions.push(operation(Action::Checkout, tr("Get Pro")));
                 }
-                let eligibility = self
-                    .api(&lease, Method::GET, "/subscription/can-start-trial", None)
-                    .await?;
-                if eligibility["canStartTrial"] == true {
-                    actions.push(operation(Action::StartTrial, tr("Start free trial")));
-                }
-                fields.push(input("interval", tr("Billing period"), "monthly"));
                 actions.extend([
-                    operation(Action::Checkout, tr("Get Pro")),
                     operation(Action::BillingPortal, tr("Manage billing")),
                     operation(Action::RefreshAccount, "Refresh subscription"),
                 ]);

@@ -142,7 +142,7 @@
       "general",
       "auto_start_scheduled_meetings"
     ],
-    "default": true
+    "default": false
   },
   "auto_join_scheduled_meetings": {
     "type": "boolean",

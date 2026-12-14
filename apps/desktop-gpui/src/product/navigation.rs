@@ -145,7 +145,7 @@ pub const PAGES: &[Page] = &[
             "Click here, then use your dictation shortcut.",
             "Last dictation",
         ],
-        true,
+        false,
     ),
     page_entry(
         "notifications",

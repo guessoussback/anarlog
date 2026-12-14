@@ -1867,7 +1867,10 @@ impl ProviderView {
                     .map(|entry| {
                         let disabled_reason = if entry.id == "cloud" && !super::account::is_paid(cx)
                         {
-                            Some(SharedString::from(crate::i18n::t("Upgrade to use", cx)))
+                            Some(SharedString::from(crate::i18n::t(
+                                "Requires Anarlog Pro",
+                                cx,
+                            )))
                         } else if is_local_stt_provider(self.kind, provider)
                             && entry.id != "local-file"
                             && !self.is_local_model_installed(&entry.id)
@@ -3832,10 +3835,7 @@ impl ProviderView {
                             let enabled = !locked && unavailable.is_none() && !needs_download;
                             let id = info.id;
                             let note: Option<String> = if locked {
-                                Some(
-                                    crate::i18n::t("Upgrade to Pro to use this provider.", cx)
-                                        .into(),
-                                )
+                                Some(crate::i18n::t("Requires Anarlog Pro", cx).into())
                             } else if let Some(reason) = unavailable {
                                 Some(reason)
                             } else if needs_download {

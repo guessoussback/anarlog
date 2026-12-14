@@ -1730,13 +1730,25 @@ impl NoteView {
 
     /// Shipping's `ConfigError`.
     fn config_error(&self, colors: Theme, cx: &mut Context<Self>) -> AnyElement {
+        let promote = crate::product::account::HOSTED_PLAN_PROMOTIONS;
         let heading = crate::i18n::t_resolved("Set up AI summaries", cx);
         let description = crate::i18n::t_resolved(
-            "Start a Pro trial or add your own LLM API key to generate a summary from this transcript.",
+            if promote {
+                "Start a Pro trial or add your own LLM API key to generate a summary from this transcript."
+            } else {
+                "Choose a local model or connect your own AI provider to generate summaries."
+            },
             cx,
         );
         let get_pro = crate::i18n::t_resolved("Get Pro", cx);
-        let add_key = crate::i18n::t_resolved("Add API key", cx);
+        let add_key = crate::i18n::t_resolved(
+            if promote {
+                "Add API key"
+            } else {
+                "AI settings"
+            },
+            cx,
+        );
         centered()
             // `min-h-[400px]` inside the padded scroll box.
             .min_h(px(504.))
@@ -1780,26 +1792,36 @@ impl NoteView {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .when(promote, |view| {
+                        view.child(
+                            Button::new("summary-get-pro", ButtonVariant::Primary, &colors)
+                                .large()
+                                .label(get_pro.text)
+                                .a11y_language(get_pro.locale)
+                                .shadow_none()
+                                .on_click(cx.listener(|_, _, _, cx| {
+                                    cx.emit(WorkspaceEvent::Product(ProductRoute::Billing))
+                                })),
+                        )
+                    })
                     .child(
-                        Button::new("summary-get-pro", ButtonVariant::Primary, &colors)
-                            .large()
-                            .label(get_pro.text)
-                            .a11y_language(get_pro.locale)
-                            .shadow_none()
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(WorkspaceEvent::Product(ProductRoute::Billing))
-                            })),
-                    )
-                    .child(
-                        Button::new("summary-api-key", ButtonVariant::Outline, &colors)
-                            .text_color(colors.foreground)
-                            .large()
-                            .label(add_key.text)
-                            .a11y_language(add_key.locale)
-                            .shadow_none()
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(WorkspaceEvent::Product(ProductRoute::Intelligence))
-                            })),
+                        Button::new(
+                            "summary-api-key",
+                            if promote {
+                                ButtonVariant::Outline
+                            } else {
+                                ButtonVariant::Primary
+                            },
+                            &colors,
+                        )
+                        .when(promote, |button| button.text_color(colors.foreground))
+                        .large()
+                        .label(add_key.text)
+                        .a11y_language(add_key.locale)
+                        .shadow_none()
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            cx.emit(WorkspaceEvent::Product(ProductRoute::Intelligence))
+                        })),
                     ),
             )
             .into_any_element()

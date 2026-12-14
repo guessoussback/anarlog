@@ -515,8 +515,7 @@ impl ProductPane {
 }
 
 impl ProductPane {
-    /// `useNotifyPlanRequired`: a six-second warning toast whose Upgrade opens checkout.
-    /// Presses within 400 ms of the last one are ignored, like `PlanGate`.
+    /// Shows a warning when a hosted control is unavailable, throttled to one every 400 ms.
     pub(crate) fn notify_plan_required(&mut self, cx: &mut Context<Self>) {
         let now = std::time::Instant::now();
         if self
@@ -526,13 +525,15 @@ impl ProductPane {
             return;
         }
         self.last_pro_notice = Some(now);
-        crate::telemetry::track(
-            "paywall_viewed",
-            &[
-                ("entry_point", serde_json::json!("plan_gate")),
-                ("feature", serde_json::json!("pro_plan")),
-            ],
-        );
+        if account::HOSTED_PLAN_PROMOTIONS {
+            crate::telemetry::track(
+                "paywall_viewed",
+                &[
+                    ("entry_point", serde_json::json!("plan_gate")),
+                    ("feature", serde_json::json!("pro_plan")),
+                ],
+            );
+        }
         // The toast outlives the pane when Settings closes.
         account::plan_required_toast(
             |_, cx| {
@@ -1285,10 +1286,8 @@ mod tests {
         fn refresh_account(&self, _: &mut gpui::App) {}
     }
 
-    /// Settings' Pro toast stays up after Settings closes, but its Upgrade reached checkout
-    /// only through the pane, so a press after closing did nothing.
     #[gpui::test]
-    fn the_pro_toasts_upgrade_opens_checkout_after_settings_closes(cx: &mut TestAppContext) {
+    fn plan_required_toast_respects_the_builds_checkout_setting(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
         cx.update(crate::ui::theme::UiFonts::init);
         let directory = tempfile::tempdir().unwrap();
@@ -1320,10 +1319,17 @@ mod tests {
         drop(pane);
         cx.run_until_parked();
         assert!(closed.upgrade().is_none(), "Settings closed");
-        assert!(cx.update(|window, cx| {
+        let triggered = cx.update(|window, cx| {
             crate::application::toasts::trigger_action("plan-required", window, cx)
-        }));
-        assert_eq!(*checkout.0.lock().unwrap(), ["/app/checkout"]);
+        });
+        assert_eq!(triggered, account::HOSTED_PLAN_PROMOTIONS);
+        let requests = checkout.0.lock().unwrap();
+        if account::HOSTED_PLAN_PROMOTIONS {
+            assert_eq!(requests.as_slice(), ["/app/checkout"]);
+        } else {
+            assert!(requests.is_empty());
+        }
+        drop(requests);
         futures::executor::block_on(runtime.shutdown()).unwrap();
     }
 }

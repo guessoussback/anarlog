@@ -226,7 +226,8 @@ impl ResourceShareDialog {
                         this.load(cx);
                     }
                     Err(error) => {
-                        if is_team_upsell(&error)
+                        if account::HOSTED_PLAN_PROMOTIONS
+                            && is_team_upsell(&error)
                             && matches!(pending, Pending::Publish | Pending::Invite)
                         {
                             this.upsell = Some(if pending == Pending::Invite {
@@ -351,13 +352,20 @@ impl Render for ResourceShareDialog {
                     "Folder access controls and reusable sharing are included with Pro.",
                     cx,
                 ),
-                Button::new("resource-share-upgrade", ButtonVariant::Primary, &colors)
-                    .a11y_button(upgrade.text)
-                    .a11y_language(upgrade.locale)
-                    .on_click(cx.listener(|_, _, _, cx| {
-                        cx.emit(ResourceDialogEvent::Navigate(Route::settings("billing")))
-                    }))
-                    .child(upgrade.text)
+                div()
+                    .when(account::HOSTED_PLAN_PROMOTIONS, |view| {
+                        view.child(
+                            Button::new("resource-share-upgrade", ButtonVariant::Primary, &colors)
+                                .a11y_button(upgrade.text)
+                                .a11y_language(upgrade.locale)
+                                .on_click(cx.listener(|_, _, _, cx| {
+                                    cx.emit(ResourceDialogEvent::Navigate(Route::settings(
+                                        "billing",
+                                    )))
+                                }))
+                                .child(upgrade.text),
+                        )
+                    })
                     .into_any_element(),
                 colors,
             )

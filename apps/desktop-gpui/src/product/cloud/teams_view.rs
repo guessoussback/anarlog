@@ -1903,7 +1903,7 @@ impl TeamsView {
                 view.child(spinner(16., colors.muted_foreground))
             });
 
-        let billing = caps.manager.then(|| {
+        let billing = (caps.manager && (caps.paid || account::HOSTED_PLAN_PROMOTIONS)).then(|| {
             let pending = panel.access.is_none();
             div()
                 .max_w(px(576.))

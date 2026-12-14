@@ -146,8 +146,8 @@ struct Services<'a> {
     web: Option<&'a WebAccess>,
 }
 
-/// Shipping's `withProAccess` message for the model.
-pub(crate) const PRO_REQUIRED: &str = "This requires Anarlog Pro. Explain that an upgrade is required; do not claim the action succeeded.";
+pub(crate) const PRO_REQUIRED: &str =
+    "Anarlog's hosted web search is unavailable for this account.";
 
 async fn execute(
     services: Services<'_>,
@@ -163,14 +163,7 @@ async fn execute(
     if cancellation.is_cancelled() {
         return Err(ServiceError::Cancelled);
     }
-    let pro_only = matches!(
-        tool,
-        MeetingTool::GetRecurringMeetingHistory(_)
-            | MeetingTool::ReadFolderMaterial { .. }
-            | MeetingTool::FindRelatedMeetings { .. }
-            | MeetingTool::WebSearch { .. }
-    );
-    if pro_only && !context.pro {
+    if matches!(tool, MeetingTool::WebSearch { .. }) && !context.pro {
         return Err(failure(PRO_REQUIRED));
     }
     match tool {

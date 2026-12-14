@@ -323,9 +323,8 @@ impl ApplicationView {
             })
     }
 
-    fn auto_start_enabled(&self, cx: &Context<Self>) -> bool {
-        crate::product::account::is_pro(cx)
-            && self.schedule.flag("auto_start_scheduled_meetings", true)
+    fn auto_start_enabled(&self) -> bool {
+        self.schedule.flag("auto_start_scheduled_meetings", false)
     }
 
     fn meeting_apps(&self, cx: &Context<Self>) -> Option<Arc<dyn MeetingApps>> {
@@ -378,7 +377,7 @@ impl ApplicationView {
                     let watch = this
                         .schedule
                         .scheduler
-                        .watches_mic(this.auto_start_enabled(cx), now_ms());
+                        .watches_mic(this.auto_start_enabled(), now_ms());
                     if !watch {
                         this.schedule.scheduler.clear_holds();
                     }
@@ -702,7 +701,7 @@ impl ApplicationView {
             self.schedule.reset_brief_attempts();
         }
         if self.schedule.started {
-            self.brief_tick(cx);
+            self.refresh_brief_schedule(cx);
         }
     }
 
@@ -714,7 +713,9 @@ impl ApplicationView {
     }
 
     fn refresh_brief_schedule(&mut self, cx: &mut Context<Self>) {
-        let Ok(reply) = automation_runner::brief_automation_schedule(&self.runtime) else {
+        let allow_crm = crate::product::account::is_pro(cx);
+        let Ok(reply) = automation_runner::brief_automation_schedule(&self.runtime, allow_crm)
+        else {
             return;
         };
         cx.spawn(async move |this, cx| {
@@ -722,6 +723,9 @@ impl ApplicationView {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
+                if crate::product::account::is_pro(cx) != allow_crm {
+                    return;
+                }
                 if this.schedule.brief_schedule.as_ref() != Some(&schedule) {
                     this.schedule.reset_brief_attempts();
                     this.schedule.brief_schedule = Some(schedule);
@@ -745,15 +749,12 @@ impl ApplicationView {
             return;
         };
         let requires_crm = schedule.crm_filter.requires_crm();
-        if !crate::product::account::is_pro(cx) {
-            self.schedule.brief_timer = None;
-            return;
-        }
+        let allow_crm = crate::product::account::is_pro(cx);
         let now = now_ms();
         let due = self.schedule.brief_scheduler.select_due(now, lead_minutes);
         if !due.is_empty() {
             let client = self.workspace.read(cx).automation_client();
-            if requires_crm && client.is_none() {
+            if requires_crm && (!allow_crm || client.is_none()) {
                 for meeting in &due {
                     self.schedule.brief_scheduler.mark_outcome(
                         &meeting.id,
@@ -779,6 +780,7 @@ impl ApplicationView {
                     let result = async {
                         automation_runner::run_pre_meeting_briefs_for_event(
                             &runtime,
+                            allow_crm,
                             ai_services.ai,
                             event_id.clone(),
                             viewer,
@@ -887,7 +889,7 @@ impl ApplicationView {
     }
 
     fn schedule_tick(&mut self, cx: &mut Context<Self>) {
-        let enabled = self.auto_start_enabled(cx);
+        let enabled = self.auto_start_enabled();
         let live = match self.live_phase().0 {
             Phase::Listening => Live::Recording,
             Phase::Loading | Phase::Finalizing => Live::Busy,
@@ -940,7 +942,7 @@ impl ApplicationView {
         let check = |this: &mut Self, cx: &mut Context<Self>| -> Option<Outcome> {
             // A storage move or quit holds writers paused; a new note would land in the old
             // profile.
-            if !this.auto_start_enabled(cx)
+            if !this.auto_start_enabled()
                 || this.services.is_none()
                 || this.writers_paused
                 || this.closing

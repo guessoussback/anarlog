@@ -1351,6 +1351,7 @@ pub enum PreMeetingBriefRun {
 
 pub fn brief_automation_schedule(
     runtime: &RuntimeHandle,
+    allow_crm: bool,
 ) -> Result<Reply<BriefAutomationSchedule>> {
     runtime.read(
         desktop_runtime::CancellationToken::new(),
@@ -1368,7 +1369,7 @@ pub fn brief_automation_schedule(
                 )
                 .await
                 .map_err(failure)?;
-            let configs = collect_active_brief_configs(&rows, None);
+            let configs = collect_active_brief_configs(&rows, None, allow_crm);
             let max_lead_minutes = configs.iter().map(|config| config.lead_minutes).max();
             let crm_filter = CrmSourceFilter::merge(
                 configs
@@ -1392,6 +1393,7 @@ struct BriefConfigEntry {
 fn collect_active_brief_configs(
     rows: &[Value],
     existing_session: Option<&SessionId>,
+    allow_crm: bool,
 ) -> Vec<BriefConfigEntry> {
     let setting = |key: &str| starter_setting(rows, key);
     let mut configs = Vec::new();
@@ -1451,6 +1453,14 @@ fn collect_active_brief_configs(
                 });
             }
         }
+    }
+    if !allow_crm {
+        configs.retain(|config| {
+            config
+                .crm_sources
+                .iter()
+                .all(|source| source.as_deref() == Some("none"))
+        });
     }
     configs
 }
@@ -1579,7 +1589,7 @@ pub fn run_pre_meeting_briefs_with_options(
             })?
             .receive()
             .await?;
-        let active = collect_active_brief_configs(&rows, Some(&session));
+        let active = collect_active_brief_configs(&rows, Some(&session), true);
         if active.is_empty() {
             return Ok(PreMeetingBriefRun::DoneNoOp);
         }
@@ -1664,6 +1674,7 @@ pub fn run_pre_meeting_briefs_with_options(
 /// orphan empty note when no usable context exists.
 pub fn run_pre_meeting_briefs_for_event(
     runtime: &RuntimeHandle,
+    allow_crm: bool,
     ai: Arc<crate::meeting::ai::AiServices>,
     event_id: Arc<str>,
     viewer: Option<Arc<str>>,
@@ -1697,7 +1708,7 @@ pub fn run_pre_meeting_briefs_for_event(
             })?
             .receive()
             .await?;
-        let active = collect_active_brief_configs(&rows, existing_session.as_ref());
+        let active = collect_active_brief_configs(&rows, existing_session.as_ref(), allow_crm);
         if active.is_empty() {
             return Ok(PreMeetingBriefRun::DoneNoOp);
         }

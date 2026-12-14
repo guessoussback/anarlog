@@ -406,11 +406,15 @@ impl CalendarSidebar {
         .detach();
     }
 
-    /// Like shipping's `useConnections(isPaid)`, only paid accounts list their connections.
+    /// Cloud account state is loaded only when the signed-in account can use cloud calendars.
     fn refresh_accounts(&mut self, cx: &mut Context<Self>) {
         if self.signed_in && crate::product::account::is_paid(cx) {
             self.sync.update(cx, |sync, cx| sync.refresh_accounts(cx));
         }
+    }
+
+    fn cloud_calendars_available(&self, cx: &App) -> bool {
+        self.signed_in && crate::product::account::is_paid(cx)
     }
 
     fn services(&self, cx: &App) -> Option<Arc<dyn CalendarAccounts>> {
@@ -458,8 +462,10 @@ impl CalendarSidebar {
     }
 
     fn reset_open(&mut self, cx: &App) {
+        let cloud_available = self.cloud_calendars_available(cx);
         let key = Provider::visible()
             .iter()
+            .filter(|provider| !provider.cloud() || cloud_available)
             .map(|provider| self.connected(*provider, cx))
             .collect::<Vec<_>>();
         if self.open_key.as_ref() != Some(&key) {
@@ -467,13 +473,14 @@ impl CalendarSidebar {
             self.open = Provider::visible()
                 .iter()
                 .copied()
+                .filter(|provider| !provider.cloud() || cloud_available)
                 .filter(|provider| !provider.cloud() || self.connected(*provider, cx))
                 .collect();
             self.open_key = Some(key);
         }
     }
 
-    /// Shipping's `canAddAccount`: a paid, signed-in account whose list has loaded.
+    /// Cloud accounts can be added only after the entitled account list has loaded.
     fn can_add_account(&self, provider: Provider, cx: &App) -> bool {
         provider.cloud()
             && self.signed_in
@@ -949,21 +956,8 @@ impl CalendarSidebar {
                 ),
             );
         }
-        // Shipping gates connecting a cloud calendar on Pro (`PlanGate`).
         if !crate::product::account::is_pro(cx) {
-            return content.child(
-                div().pt_1().pb_2().flex().child(
-                    div()
-                        .relative()
-                        .opacity(0.6)
-                        .text_xs()
-                        .line_height(px(20.))
-                        .underline()
-                        .text_color(colors.muted_foreground)
-                        .child(label_text)
-                        .child(div().absolute().inset_0().occlude()),
-                ),
-            );
+            return content;
         }
         let connections = self.connections(provider, cx);
         if let Some(connections) = connections.clone().filter(|list| !list.is_empty()) {
@@ -1515,6 +1509,7 @@ impl Drop for CalendarSidebar {
 
 impl Render for CalendarSidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let cloud_available = self.cloud_calendars_available(cx);
         let colors = theme(window);
         let menu = self.menu.clone().map(|(position, menu)| {
             let items = self.menu_items(&menu, cx);
@@ -1586,6 +1581,7 @@ impl Render for CalendarSidebar {
                     .children(
                         Provider::visible()
                             .iter()
+                            .filter(|provider| !provider.cloud() || cloud_available)
                             .map(|provider| self.provider(*provider, colors, cx)),
                     )
                     .when(!self.message.is_empty(), |view| {

@@ -13,7 +13,10 @@ use serde_json::{Value, json};
 
 use super::{CloudServices, Core, auth::AuthLease, transport::text};
 use crate::product::{
-    account::{Account, Claims, Devices, Recorder, User, Workspace, WorkspaceTier, now},
+    account::{
+        Account, Claims, Devices, HOSTED_PLAN_PROMOTIONS, Recorder, User, Workspace, WorkspaceTier,
+        now,
+    },
     onboarding::{
         Billing as OnboardingBilling, TrialEligibility, TrialStartOutcome, parse_trial_eligibility,
         parse_trial_start,
@@ -465,7 +468,8 @@ impl CloudServices {
         let Ok(account) = self.account().await else {
             return;
         };
-        let start = account.trial_eligible
+        let start = HOSTED_PLAN_PROMOTIONS
+            && account.trial_eligible
             && !is_auto_trial_held()
             && expected
                 .as_deref()

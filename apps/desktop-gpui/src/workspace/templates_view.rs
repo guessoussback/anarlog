@@ -507,10 +507,6 @@ impl TemplatesView {
     }
 
     fn create(&mut self, cx: &mut Context<Self>) {
-        if !account::is_pro(cx) {
-            self.notify_pro(cx);
-            return;
-        }
         let reply = templates::create(&self.runtime);
         self.run(
             reply,
@@ -532,10 +528,6 @@ impl TemplatesView {
     fn duplicate(&mut self, id: Arc<str>, cx: &mut Context<Self>) {
         self.menu = None;
         self.context = None;
-        if !account::is_pro(cx) {
-            self.notify_pro(cx);
-            return;
-        }
         let (section_count, target_count) = self
             .library
             .templates
@@ -616,10 +608,6 @@ impl TemplatesView {
     }
 
     fn save_auto_format(&mut self, source: String, cx: &mut Context<Self>) {
-        if !account::is_pro(cx) {
-            self.notify_pro(cx);
-            return;
-        }
         match templates::stored_format_for_locale(
             &source,
             Self::default_format(),
@@ -1120,7 +1108,7 @@ impl TemplatesView {
         let is_default = self.library.default_id == id;
         let pinned = template.pinned;
         let rose: gpui::Hsla = rgb(0xf43f5e).into();
-        let sections_editable = account::is_pro(cx) && template.warnings.is_empty();
+        let sections_editable = template.warnings.is_empty();
         let actions_open = self.menu == Some(Menu::Actions);
         let (default_id, favorite_id) = (id.clone(), id.clone());
         div()
@@ -1138,45 +1126,40 @@ impl TemplatesView {
                     .pr_1()
                     .pl_3()
                     .child(
-                        self.gate(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .id("template-icon")
-                                        .size(px(28.))
-                                        .flex_shrink_0()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded(radius::FULL)
-                                        .cursor_pointer()
-                                        .hover(|style| style.bg(colors.accent))
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.open_picker(cx)),
-                                        )
-                                        .child(form.icon.render(16.))
-                                        .when_some(self.picker.as_ref(), |trigger, (picker, _)| {
-                                            trigger.child(list::popover(
-                                                picker.clone().into_any_element(),
-                                                cx,
-                                            ))
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_sm()
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .child(form.title.clone()),
-                                ),
-                            cx,
-                        ),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("template-icon")
+                                    .size(px(28.))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(radius::FULL)
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(colors.accent))
+                                    .on_click(cx.listener(|this, _, _, cx| this.open_picker(cx)))
+                                    .child(form.icon.render(16.))
+                                    .when_some(self.picker.as_ref(), |trigger, (picker, _)| {
+                                        trigger.child(list::popover(
+                                            picker.clone().into_any_element(),
+                                            cx,
+                                        ))
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_sm()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .child(form.title.clone()),
+                            ),
                     )
                     .child(
                         div()
@@ -1272,65 +1255,35 @@ impl TemplatesView {
                     .pt_3()
                     .pb_6()
                     .child(
-                        self.gate(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    // The input centers a 24px line; shipping's
-                                    // textarea sets a 20px line from the top.
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                // The input centers a 24px line; shipping's
+                                // textarea sets a 20px line from the top.
+                                div()
+                                    .h(px(24.))
+                                    .overflow_hidden()
+                                    .text_sm()
+                                    .child(div().mt(px(-2.)).child(form.description.clone())),
+                            )
+                            .child(self.render_targets(form, colors, cx))
+                            .when(!template.warnings.is_empty(), |view| {
+                                view.children(template.warnings.iter().map(|warning| {
                                     div()
-                                        .h(px(24.))
-                                        .overflow_hidden()
-                                        .text_sm()
-                                        .child(div().mt(px(-2.)).child(form.description.clone())),
-                                )
-                                .child(self.render_targets(form, colors, cx))
-                                .when(!template.warnings.is_empty(), |view| {
-                                    view.children(template.warnings.iter().map(|warning| {
-                                        div()
-                                            .mt_2()
-                                            .text_xs()
-                                            .text_color(colors.destructive)
-                                            .child(SharedString::from(warning.clone()))
-                                    }))
-                                })
-                                .child(self.render_sections(
-                                    form,
-                                    sections_editable,
-                                    window,
-                                    colors,
-                                    cx,
-                                )),
-                            cx,
-                        ),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    /// `PlanGate`: without Pro the content is dimmed and every pointer press explains why.
-    fn gate(&self, content: gpui::Div, cx: &mut Context<Self>) -> AnyElement {
-        if account::is_pro(cx) {
-            return content.into_any_element();
-        }
-        content
-            .relative()
-            .opacity(0.6)
-            .cursor_not_allowed()
-            .child(
-                div()
-                    .id("plan-gate")
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .cursor_not_allowed()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.notify_pro(cx);
-                        }),
+                                        .mt_2()
+                                        .text_xs()
+                                        .text_color(colors.destructive)
+                                        .child(SharedString::from(warning.clone()))
+                                }))
+                            })
+                            .child(self.render_sections(
+                                form,
+                                sections_editable,
+                                window,
+                                colors,
+                                cx,
+                            )),
                     ),
             )
             .into_any_element()
@@ -1906,7 +1859,7 @@ impl TemplatesView {
                                                     )),
                                             ),
                                     )
-                                    .child(
+                                    .when(account::HOSTED_PLAN_PROMOTIONS, |row| row.child(
                                         div()
                                             .id("improve-format")
                                             .flex_shrink_0()
@@ -1931,11 +1884,10 @@ impl TemplatesView {
                                             }))
                                             .child(icon("MagicWand01Icon", 16., colors.foreground))
                                             .child(crate::i18n::t("Improve with examples", cx)),
-                                    ),
+                                    )),
                             )
                             .child(
-                                self.gate(
-                                    div()
+                                div()
                                         .flex()
                                         .flex_col()
                                         .gap_5()
@@ -1993,8 +1945,6 @@ impl TemplatesView {
                                                     .child(crate::i18n::t("Save", cx)),
                                             ),
                                         ),
-                                    cx,
-                                ),
                             ),
                     ),
             )
@@ -2202,7 +2152,7 @@ mod tests {
     /// Templates drew its own Pro notice, with the old countdown strip and a timer that ignored
     /// the pointer, instead of the app's toast.
     #[gpui::test]
-    fn the_pro_notice_is_an_app_toast_whose_upgrade_opens_billing(cx: &mut gpui::TestAppContext) {
+    fn the_pro_notice_respects_the_builds_checkout_setting(cx: &mut gpui::TestAppContext) {
         cx.executor().allow_parking();
         let directory = tempfile::tempdir().unwrap();
         let (runtime, ready) = RuntimeHandle::start(Profile {
@@ -2225,10 +2175,11 @@ mod tests {
         });
         view.update(cx, |view, cx| view.notify_pro(cx));
         assert!(cx.update(|_, cx| crate::application::toasts::is_showing("plan-required", cx)));
-        assert!(cx.update(|window, cx| {
+        let triggered = cx.update(|window, cx| {
             crate::application::toasts::trigger_action("plan-required", window, cx)
-        }));
-        assert!(billing.get());
+        });
+        assert_eq!(triggered, account::HOSTED_PLAN_PROMOTIONS);
+        assert_eq!(billing.get(), account::HOSTED_PLAN_PROMOTIONS);
         block_on(runtime.shutdown()).unwrap();
     }
 }

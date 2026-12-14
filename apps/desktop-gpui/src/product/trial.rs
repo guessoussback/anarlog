@@ -228,6 +228,9 @@ impl TrialDialogs {
             cx.notify();
             return;
         }
+        if !account::HOSTED_PLAN_PROMOTIONS {
+            return;
+        }
         let Some(seen) = &mut self.seen else {
             return;
         };
@@ -1023,15 +1026,18 @@ mod tests {
         block_on(ready.receive()).unwrap();
         for _ in 0..2000 {
             cx.run_until_parked();
-            if dialogs.read_with(cx, |dialogs, _| dialogs.open.is_some()) {
+            if dialogs.read_with(cx, |dialogs, _| dialogs.seen.is_some()) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(
-            dialogs.read_with(cx, |dialogs, _| dialogs.open.clone()),
-            Some(Dialog::Reminder { days: 5 })
-        );
+        dialogs.read_with(cx, |dialogs, _| {
+            assert!(dialogs.seen.is_some());
+            assert_eq!(
+                dialogs.open,
+                account::HOSTED_PLAN_PROMOTIONS.then_some(Dialog::Reminder { days: 5 })
+            );
+        });
         drop(dialogs);
         block_on(runtime.shutdown()).unwrap();
     }

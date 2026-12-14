@@ -1814,12 +1814,18 @@ fn pre_meeting_brief_automation_writes_empty_memo_from_crm_and_skips_nonempty_me
         )
         .await;
 
-        let schedule = super::automation_runner::brief_automation_schedule(&runtime)
+        let schedule = super::automation_runner::brief_automation_schedule(&runtime, true)
             .unwrap()
             .receive()
             .await
             .unwrap();
         assert_eq!(schedule.max_lead_minutes, Some(15));
+        let local_schedule = super::automation_runner::brief_automation_schedule(&runtime, false)
+            .unwrap()
+            .receive()
+            .await
+            .unwrap();
+        assert_eq!(local_schedule.max_lead_minutes, None);
 
         let ai = Arc::new(
             AiServices::new(
@@ -2055,7 +2061,7 @@ fn scheduled_brief_pipeline_respects_no_orphan_notes_start_deadline_crm_union_an
         )
         .await;
 
-        let schedule = super::automation_runner::brief_automation_schedule(&runtime)
+        let schedule = super::automation_runner::brief_automation_schedule(&runtime, true)
             .unwrap()
             .receive()
             .await
@@ -2134,6 +2140,7 @@ fn scheduled_brief_pipeline_respects_no_orphan_notes_start_deadline_crm_union_an
         .unwrap();
         let empty_outcome = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai.clone(),
             "ev-empty".into(),
             None,
@@ -2164,6 +2171,7 @@ fn scheduled_brief_pipeline_respects_no_orphan_notes_start_deadline_crm_union_an
         // 2. Event whose start deadline has already passed is skipped without creating a note.
         let expired_outcome = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai.clone(),
             "ev-started".into(),
             None,
@@ -2215,6 +2223,7 @@ fn scheduled_brief_pipeline_respects_no_orphan_notes_start_deadline_crm_union_an
         let crm_meeting = due.iter().find(|m| m.id.as_ref() == "ev-crm").unwrap();
         let written = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai,
             crm_meeting.id.clone(),
             None,
@@ -2417,6 +2426,7 @@ fn scheduled_brief_isolates_shared_provider_event_ids_across_calendars_and_prefe
         // than matching `cal-work`'s `sess-work`.
         let personal_outcome = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai.clone(),
             "ev-personal".into(),
             None,
@@ -2459,6 +2469,7 @@ fn scheduled_brief_isolates_shared_provider_event_ids_across_calendars_and_prefe
         // 2. Direct `event_id` link beats an older calendar-scoped fallback session.
         let direct_outcome = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai,
             "ev-direct".into(),
             None,
@@ -2553,7 +2564,7 @@ fn multi_step_brief_workflow_uses_max_lead_and_merges_all_step_crm_sources() {
         )
         .await;
 
-        let schedule = super::automation_runner::brief_automation_schedule(&runtime)
+        let schedule = super::automation_runner::brief_automation_schedule(&runtime, true)
             .unwrap()
             .receive()
             .await
@@ -2621,6 +2632,7 @@ fn multi_step_brief_workflow_uses_max_lead_and_merges_all_step_crm_sources() {
         // execution must honor step 2's lead time and HubSpot source.
         let written = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai.clone(),
             "ev-multi".into(),
             None,
@@ -2659,6 +2671,7 @@ fn multi_step_brief_workflow_uses_max_lead_and_merges_all_step_crm_sources() {
 
         let rerun = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai,
             "ev-multi".into(),
             None,
@@ -3378,6 +3391,7 @@ fn scheduled_brief_revalidates_current_event_start_before_writing() {
         let ai_past = make_ai(&runtime, Some(("ev-moved-past", started_past.clone())));
         let moved_past_outcome = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai_past,
             "ev-moved-past".into(),
             None,
@@ -3409,6 +3423,7 @@ fn scheduled_brief_revalidates_current_event_start_before_writing() {
         let ai_later = make_ai(&runtime, Some(("ev-moved-later", start_25m)));
         let moved_later_outcome = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai_later,
             "ev-moved-later".into(),
             None,
@@ -3438,6 +3453,7 @@ fn scheduled_brief_revalidates_current_event_start_before_writing() {
         let ai_noop = make_ai(&runtime, None);
         let rescheduled_run = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai_noop.clone(),
             "ev-moved-later".into(),
             None,
@@ -3459,6 +3475,7 @@ fn scheduled_brief_revalidates_current_event_start_before_writing() {
         let ai_linked = make_ai(&runtime, Some(("ev-linked-moved", started_past)));
         let linked_outcome = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai_linked,
             "ev-linked-moved".into(),
             None,
@@ -3486,6 +3503,7 @@ fn scheduled_brief_revalidates_current_event_start_before_writing() {
         // 4. Unchanged future event still accepts the brief.
         let unchanged_outcome = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai_noop,
             "ev-unchanged".into(),
             None,
@@ -3647,6 +3665,7 @@ fn unusable_ai_brief_reply_returns_retryable_error_while_missing_sources_skips()
         assert!(
             super::automation_runner::run_pre_meeting_briefs_for_event(
                 &runtime,
+                true,
                 bad_ai.clone(),
                 "ev-bad-ai".into(),
                 None,
@@ -3675,6 +3694,7 @@ fn unusable_ai_brief_reply_returns_retryable_error_while_missing_sources_skips()
         assert!(
             super::automation_runner::run_pre_meeting_briefs_for_event(
                 &runtime,
+                true,
                 bad_ai.clone(),
                 "ev-linked-bad-ai".into(),
                 None,
@@ -3690,6 +3710,7 @@ fn unusable_ai_brief_reply_returns_retryable_error_while_missing_sources_skips()
         );
         let recovered = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             good_ai,
             "ev-linked-bad-ai".into(),
             None,
@@ -3710,6 +3731,7 @@ fn unusable_ai_brief_reply_returns_retryable_error_while_missing_sources_skips()
         // 3. Missing sources still returns DoneNoOp (SkippedNoContext), not an error.
         let skipped = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             bad_ai,
             "ev-no-context".into(),
             None,
@@ -3878,6 +3900,7 @@ fn canceled_or_declined_event_during_brief_generation_leaves_zero_orphan_session
         );
         let canceled = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai_canceled,
             "ev-canceled".into(),
             None,
@@ -3925,6 +3948,7 @@ fn canceled_or_declined_event_during_brief_generation_leaves_zero_orphan_session
         );
         let declined = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai_declined,
             "ev-declined".into(),
             None,
@@ -3962,6 +3986,7 @@ fn canceled_or_declined_event_during_brief_generation_leaves_zero_orphan_session
         );
         let rescheduled = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai_rescheduled,
             "ev-rescheduled".into(),
             None,
@@ -3993,6 +4018,7 @@ fn canceled_or_declined_event_during_brief_generation_leaves_zero_orphan_session
         let ai_ok = make_ai(&runtime, None);
         let written = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai_ok,
             "ev-atomic-ok".into(),
             None,
@@ -4506,6 +4532,7 @@ fn recreated_calendar_event_uses_current_attendees_for_crm_brief_enrichment() {
 
         let outcome = super::automation_runner::run_pre_meeting_briefs_for_event(
             &runtime,
+            true,
             ai,
             "ev-recreated".into(),
             None,

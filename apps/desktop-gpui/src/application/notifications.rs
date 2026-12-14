@@ -447,7 +447,13 @@ fn registry(inputs: &Inputs) -> Vec<Notice> {
             )
         });
     }
-    if signed_out && has_llm && has_stt && !pro_stt && !pro_llm {
+    if crate::product::account::HOSTED_PLAN_PROMOTIONS
+        && signed_out
+        && has_llm
+        && has_stt
+        && !pro_stt
+        && !pro_llm
+    {
         let message = crate::i18n::t_resolved_for(locale, "Pro features available");
         notices.push(Notice {
             dismissal: "auth-promotion".into(),
@@ -1087,25 +1093,22 @@ mod tests {
             update: &update,
             ..inputs(local, byok)
         };
-        assert_eq!(
-            ids(&registry(&busy)),
-            [
-                "downloading-model",
-                "desktop-update:1.2.0:available",
-                "sign-in-benefits",
-                "upgrade-to-pro"
-            ]
-        );
+        let mut expected = vec![
+            "downloading-model",
+            "desktop-update:1.2.0:available",
+            "sign-in-benefits",
+        ];
+        if crate::product::account::HOSTED_PLAN_PROMOTIONS {
+            expected.push("upgrade-to-pro");
+        }
+        assert_eq!(ids(&registry(&busy)), expected);
         assert_eq!(registry(&busy)[0].message, "Downloading Parakeet");
         let live = Inputs {
             live: true,
             downloads: &[],
             ..busy
         };
-        assert_eq!(
-            ids(&registry(&live)),
-            ["sign-in-benefits", "upgrade-to-pro"]
-        );
+        assert_eq!(ids(&registry(&live)), expected[2..]);
 
         let mut notifications = Notifications::default();
         let now = now_ms();

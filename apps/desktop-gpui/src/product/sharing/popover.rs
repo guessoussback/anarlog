@@ -840,7 +840,7 @@ impl Render for SharePopover {
         let paid = account.is_paid(account::now());
         let entity = cx.entity();
         let show_upgrade = account.signed_in() && !paid && share.is_none() && !self.loading;
-        if show_upgrade {
+        if show_upgrade && account::HOSTED_PLAN_PROMOTIONS {
             if !self.paywall_viewed {
                 self.paywall_viewed = true;
                 crate::telemetry::track(
@@ -1212,29 +1212,28 @@ impl SharePopover {
                         .text_xs()
                         .line_height(px(20.))
                         .text_color(colors.muted_foreground)
-                        .child(i18n::t(
-                            "Upgrade to Pro to invite people and share this note with them.",
-                            cx,
-                        )),
+                        .child(i18n::t("This requires Anarlog Pro", cx)),
                 )
-                .child(
-                    Button::new("share-upgrade", ButtonVariant::Primary, &colors)
-                        .a11y_button(upgrade.text)
-                        .a11y_language(upgrade.locale)
-                        .mt_4()
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            crate::telemetry::track(
-                                "upgrade_clicked",
-                                &[
-                                    ("target_plan", serde_json::json!("pro")),
-                                    ("period", serde_json::json!("monthly")),
-                                    ("source", serde_json::json!("session_sharing")),
-                                ],
-                            );
-                            cx.emit(SharePopoverEvent::Open(ProductRoute::Billing))
-                        }))
-                        .child(upgrade.text),
-                ),
+                .when(account::HOSTED_PLAN_PROMOTIONS, |view| {
+                    view.child(
+                        Button::new("share-upgrade", ButtonVariant::Primary, &colors)
+                            .a11y_button(upgrade.text)
+                            .a11y_language(upgrade.locale)
+                            .mt_4()
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                crate::telemetry::track(
+                                    "upgrade_clicked",
+                                    &[
+                                        ("target_plan", serde_json::json!("pro")),
+                                        ("period", serde_json::json!("monthly")),
+                                        ("source", serde_json::json!("session_sharing")),
+                                    ],
+                                );
+                                cx.emit(SharePopoverEvent::Open(ProductRoute::Billing))
+                            }))
+                            .child(upgrade.text),
+                    )
+                }),
         )
     }
 
